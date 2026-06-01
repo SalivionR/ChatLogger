@@ -6,18 +6,20 @@
  * @source https://github.com/SalivionR/ChatLogger
  */
 
-const { join } = require('path');
+const { join, resolve } = require('path');
 const { existsSync, mkdirSync, writeFileSync, readFileSync } = require('fs');
+
+const MAX_ENTRIES_PER_FILE = 10000;
 
 module.exports = class ChatLogger {
   constructor() {
     this.logs = new Map();
     
     // Правильный путь для BetterDiscord
-    this.logDirectory = join(BdApi.Plugins.folder, '..', 'PluginData', 'ChatLogger');
+    this.logDirectory = resolve(join(BdApi.Plugins.folder, '..', 'PluginData', 'ChatLogger'));
     
     if (!existsSync(this.logDirectory)) {
-      mkdirSync(this.logDirectory, { recursive: true });
+      mkdirSync(this.logDirectory, { recursive: true, mode: 0o700 });
     }
   }
 
@@ -89,25 +91,39 @@ module.exports = class ChatLogger {
       return;
     }
 
+    // Validate channelId to prevent path traversal (Discord IDs are numeric snowflakes)
+    if (!/^\d+$/.test(String(channelId))) {
+      console.error(`[ChatLogger] Invalid channelId rejected: ${channelId}`);
+      return;
+    }
+
     const channelLogs = this.logs.get(channelId);
-    const logFileName = join(this.logDirectory, `channel_${channelId}.json`);
+    const logFileName = resolve(join(this.logDirectory, `channel_${channelId}.json`));
+
+    // Ensure resolved path stays inside the log directory
+    if (!logFileName.startsWith(this.logDirectory)) {
+      console.error(`[ChatLogger] Path traversal blocked: ${logFileName}`);
+      return;
+    }
     
     try {
       let existingLogs = [];
       if (existsSync(logFileName)) {
         const data = readFileSync(logFileName, 'utf8');
-        existingLogs = JSON.parse(data);
+        const parsed = JSON.parse(data);
+        existingLogs = Array.isArray(parsed) ? parsed : [];
       }
       
-      const updatedLogs = [...existingLogs, ...channelLogs];
+      const updatedLogs = [...existingLogs, ...channelLogs].slice(-MAX_ENTRIES_PER_FILE);
       
-      writeFileSync(logFileName, JSON.stringify(updatedLogs, null, 2));
+      writeFileSync(logFileName, JSON.stringify(updatedLogs, null, 2), { mode: 0o600 });
       
+      // Only clear buffer after a successful write
       this.logs.set(channelId, []);
       
       this.log(`Логи для канала ${channelId} сохранены (${updatedLogs.length} записей)`);
     } catch (error) {
-      console.error('Ошибка при сохранении логов:', error);
+      console.error('[ChatLogger] Ошибка при сохранении логов:', error);
     }
   }
 
