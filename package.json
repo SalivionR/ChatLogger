@@ -1,0 +1,12 @@
+{
+  "name": "chatlogger",
+  "version": "1.0.0",
+  "description": "Log chat in JSON file - BetterDiscord plugin",
+  "scripts": {
+    "test": "jest --coverage",
+    "test:watch": "jest --watch"
+  },
+  "devDependencies": {
+    "jest": "^29.7.0"
+  }
+}
